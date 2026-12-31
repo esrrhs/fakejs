@@ -1,102 +1,115 @@
-#include "fakejs/fakejs.h"
+package fakejs;
 
-#include <iostream>
-#include <stdexcept>
-#include <string>
-#include <string_view>
+int printf(char *fmt, ...);
+int fjs_streq(char *a, char *b);
 
-namespace {
+char *fjs_version(void);
+char *fjs_backend_name(int backend);
+int fjs_parse_backend(char *name, int *out);
+int fjs_backend_count(void);
+int fjs_backend_enabled(int backend);
+char *fjs_backend_description(int backend);
+typedef struct FjsEngine FjsEngine;
+FjsEngine *fjs_engine_create(int backend, unsigned long heap_limit_bytes);
+void fjs_engine_destroy(FjsEngine *engine);
+int fjs_eval(FjsEngine *engine, char *source, unsigned long length, char *filename);
 
-void print_help(std::ostream& out) {
-  out << "FakeJS " << fakejs::version() << " - C++20 ECMAScript engine (project skeleton)\n\n"
-      << "Usage:\n"
-      << "  fjs --help\n"
-      << "  fjs --version\n"
-      << "  fjs --list-backends\n"
-      << "  fjs [--backend interp|tcc|gcc|llvm] -e <source>\n"
-      << "  fjs [--backend interp|tcc|gcc|llvm] <file>\n\n"
-      << "The default backend is interp. JavaScript execution is not implemented yet.\n";
+int fjs_strlen(char *s) {
+    int n = 0;
+    if (s == 0) return 0;
+    while (s[n] != 0) n = n + 1;
+    return n;
 }
 
-void print_backends() {
-  for (const auto& info : fakejs::backends()) {
-    const char* state = !info.enabled ? "disabled"
-                        : info.implemented ? "available"
-                                           : "planned";
-    std::cout << info.name << "\t" << state << "\t" << info.description << '\n';
-  }
+void print_help(void) {
+    printf("FakeJS %s - ECMAScript engine skeleton for fakeos browser\n\n", fjs_version());
+    printf("Usage:\n");
+    printf("  fjs --help\n");
+    printf("  fjs --version\n");
+    printf("  fjs --list-backends\n");
+    printf("  fjs [--backend interp|fakecc|tcc|gcc|llvm] -e <source>\n");
+    printf("  fjs [--backend interp|fakecc|tcc|gcc|llvm] <file>\n\n");
+    printf("The default backend is interp. JavaScript execution is not implemented yet.\n");
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
-  if (argc == 1) {
-    std::cout << "FakeJS " << fakejs::version() << '\n';
-    print_backends();
-    return 0;
-  }
-
-  fakejs::EngineOptions options;
-  int i = 1;
-  std::string_view arg = argv[i];
-  if (arg == "--help" || arg == "-h") {
-    if (argc != 2) {
-      print_help(std::cerr);
-      return 2;
+void print_backends(void) {
+    int i;
+    for (i = 0; i < fjs_backend_count(); i = i + 1) {
+        char *state = "planned";
+        if (!fjs_backend_enabled(i)) {
+            state = "disabled";
+        }
+        printf("%s\t%s\t%s\n", fjs_backend_name(i), state, fjs_backend_description(i));
     }
-    print_help(std::cout);
-    return 0;
-  }
-  if (arg == "--version") {
-    if (argc != 2) return 2;
-    std::cout << "FakeJS " << fakejs::version() << '\n';
-    return 0;
-  }
-  if (arg == "--list-backends") {
-    if (argc != 2) return 2;
-    print_backends();
-    return 0;
-  }
+}
 
-  if (arg == "--backend") {
-    if (argc < 3) {
-      std::cerr << "fjs: --backend requires a value\n";
-      return 2;
+int main(int argc, char **argv) {
+    int i = 1;
+    int backend = 0;
+    int expression = 0;
+    FjsEngine *engine;
+    int status;
+
+    if (argc == 1) {
+        printf("FakeJS %s\n", fjs_version());
+        print_backends();
+        return 0;
     }
-    const auto selected = fakejs::parse_backend(argv[2]);
-    if (!selected) {
-      std::cerr << "fjs: unknown backend: " << argv[2] << '\n';
-      return 2;
+    if (fjs_streq(argv[1], "--help") || fjs_streq(argv[1], "-h")) {
+        if (argc != 2) return 2;
+        print_help();
+        return 0;
     }
-    options.backend = *selected;
-    i += 2;
-  }
-
-  if (i >= argc) {
-    std::cerr << "fjs: missing script\n";
-    return 2;
-  }
-
-  const std::string_view input = argv[i];
-  const bool expression = input == "-e";
-  if ((expression && argc != i + 2) || (!expression && argc != i + 1) ||
-      (!expression && !input.empty() && input.front() == '-')) {
-    print_help(std::cerr);
-    return 2;
-  }
-
-  try {
-    fakejs::Engine engine(options);
-    const auto result = expression ? engine.eval(argv[i + 1], "<command>")
-                                   : engine.eval({}, input);
-    if (!result.ok()) {
-      std::cerr << "fjs: " << result.error << '\n';
-      return result.status == fakejs::Status::NotImplemented ? 3 : 1;
+    if (fjs_streq(argv[1], "--version")) {
+        if (argc != 2) return 2;
+        printf("FakeJS %s\n", fjs_version());
+        return 0;
     }
-    if (!result.output.empty()) std::cout << result.output << '\n';
-    return 0;
-  } catch (const std::exception& e) {
-    std::cerr << "fjs: " << e.what() << '\n';
-    return 2;
-  }
+    if (fjs_streq(argv[1], "--list-backends")) {
+        if (argc != 2) return 2;
+        print_backends();
+        return 0;
+    }
+    if (fjs_streq(argv[1], "--backend")) {
+        if (argc < 3) {
+            printf("fjs: --backend requires a value\n");
+            return 2;
+        }
+        if (fjs_parse_backend(argv[2], &backend) != 0) {
+            printf("fjs: unknown backend: %s\n", argv[2]);
+            return 2;
+        }
+        i = 3;
+    }
+    if (i >= argc) {
+        printf("fjs: missing script\n");
+        return 2;
+    }
+    if (fjs_streq(argv[i], "-e")) {
+        expression = 1;
+        if (argc != i + 2) {
+            print_help();
+            return 2;
+        }
+    } else if (argc != i + 1 || argv[i][0] == '-') {
+        print_help();
+        return 2;
+    }
+
+    engine = fjs_engine_create(backend, 256 * 1024 * 1024);
+    if (engine == 0) {
+        printf("fjs: backend is disabled or invalid: %s\n", fjs_backend_name(backend));
+        return 2;
+    }
+    if (expression) {
+        status = fjs_eval(engine, argv[i + 1], (unsigned long)fjs_strlen(argv[i + 1]), "<command>");
+    } else {
+        status = fjs_eval(engine, "", 0, argv[i]);
+    }
+    fjs_engine_destroy(engine);
+    if (status == 1) {
+        printf("fjs: JavaScript execution is not implemented yet (backend: %s)\n", fjs_backend_name(backend));
+        return 3;
+    }
+    return status == 0 ? 0 : 1;
 }

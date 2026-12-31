@@ -1,51 +1,65 @@
-#include "fakejs/fakejs.h"
+package fakejs;
 
-#include <iostream>
-#include <stdexcept>
-#include <utility>
+int printf(char *fmt, ...);
 
-namespace {
+char *fjs_version(void);
+char *fjs_backend_name(int backend);
+int fjs_parse_backend(char *name, int *out);
+int fjs_backend_count(void);
+int fjs_backend_enabled(int backend);
+int fjs_streq(char *a, char *b);
+typedef struct FjsEngine FjsEngine;
+FjsEngine *fjs_engine_create(int backend, unsigned long heap_limit_bytes);
+void fjs_engine_destroy(FjsEngine *engine);
+int fjs_engine_backend(FjsEngine *engine);
+int fjs_eval(FjsEngine *engine, char *source, unsigned long length, char *filename);
+int fjs_collect_garbage(FjsEngine *engine);
+int fjs_run_microtasks(FjsEngine *engine);
+int fjs_step_event_loop(FjsEngine *engine);
+int fjs_interrupt(FjsEngine *engine);
+
 int failures = 0;
-void check(bool condition, const char* message) {
-  if (!condition) {
-    std::cerr << "FAIL: " << message << '\n';
-    ++failures;
-  }
-}
-}  // namespace
 
-int main() {
-  check(fakejs::version() == "0.1.0", "version");
-  const auto list = fakejs::backends();
-  check(list.size() == 4, "four backends");
-  for (const auto& info : list) {
-    check(fakejs::parse_backend(info.name) == info.type, "parse backend");
-    bool threw = false;
-    try {
-      fakejs::EngineOptions options;
-      options.backend = info.type;
-      fakejs::Engine engine(options);
-      check(engine.backend() == info.type, "selected backend");
-      check(engine.eval("1").status == fakejs::Status::NotImplemented, "eval stub");
-    } catch (const std::invalid_argument&) {
-      threw = true;
+void check(int condition, char *message) {
+    if (!condition) {
+        printf("FAIL: %s\n", message);
+        failures = failures + 1;
     }
-    check(threw == !info.enabled, "disabled backend rejected");
-  }
-  check(!fakejs::parse_backend("invalid"), "invalid backend");
-  fakejs::Engine original;
-  fakejs::Engine moved(std::move(original));
-  check(moved.backend() == fakejs::BackendType::Interp, "move and default");
-  check(moved.collect_garbage() == fakejs::Status::NotImplemented, "gc stub");
-  check(moved.run_microtasks().status == fakejs::Status::NotImplemented, "jobs stub");
-  bool zero_rejected = false;
-  try {
-    fakejs::EngineOptions options;
-    options.heap_limit_bytes = 0;
-    fakejs::Engine engine(options);
-  } catch (const std::invalid_argument&) {
-    zero_rejected = true;
-  }
-  check(zero_rejected, "zero heap limit");
-  return failures == 0 ? 0 : 1;
+}
+
+int main(void) {
+    int i;
+    int parsed = -1;
+    FjsEngine *engine;
+
+    check(fjs_streq(fjs_version(), "0.2.0"), "version");
+    check(fjs_backend_count() == 5, "five backends");
+    for (i = 0; i < fjs_backend_count(); i = i + 1) {
+        check(fjs_parse_backend(fjs_backend_name(i), &parsed) == 0 && parsed == i, "parse backend");
+        engine = fjs_engine_create(i, 1024);
+        if (!fjs_backend_enabled(i)) {
+            check(engine == 0, "disabled backend rejected");
+        } else {
+            check(engine != 0, "enabled backend created");
+            if (engine != 0) {
+                check(fjs_engine_backend(engine) == i, "selected backend");
+                check(fjs_eval(engine, "1", 1, "<test>") == 1, "eval stub");
+                fjs_engine_destroy(engine);
+            }
+        }
+    }
+    check(fjs_parse_backend("invalid", &parsed) != 0, "invalid backend");
+    engine = fjs_engine_create(0, 0);
+    check(engine == 0, "zero heap limit");
+    engine = fjs_engine_create(0, 1024);
+    check(engine != 0, "default interp");
+    if (engine != 0) {
+        check(fjs_collect_garbage(engine) == 1, "gc stub");
+        check(fjs_run_microtasks(engine) == 1, "jobs stub");
+        check(fjs_step_event_loop(engine) == 1, "event loop stub");
+        check(fjs_interrupt(engine) == 0, "interrupt");
+        check(fjs_eval(engine, "1", 1, "<test>") == 5, "interrupted eval");
+        fjs_engine_destroy(engine);
+    }
+    return failures == 0 ? 0 : 1;
 }

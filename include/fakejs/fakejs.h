@@ -1,76 +1,65 @@
-#pragma once
+/* Host-side C ABI for embedding FakeJS.
+ * This header uses the C preprocessor and is not a fakecc input.
+ * fakecc sources live under src/ and use package declarations instead.
+ */
+#ifndef FAKEJS_H
+#define FAKEJS_H
 
-#include <cstddef>
-#include <memory>
-#include <optional>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
-
-#if defined(_WIN32) && defined(FAKEJS_BUILD_SHARED_EXPORTS)
-#define FAKEJS_API __declspec(dllexport)
-#elif defined(_WIN32) && defined(FAKEJS_USE_SHARED)
-#define FAKEJS_API __declspec(dllimport)
-#elif defined(__GNUC__)
-#define FAKEJS_API __attribute__((visibility("default")))
-#else
-#define FAKEJS_API
+#ifdef __cplusplus
+extern "C" {
 #endif
 
-namespace fakejs {
+typedef struct FjsEngine FjsEngine;
 
-enum class BackendType { Interp, Tcc, Gcc, Llvm };
-
-struct FAKEJS_API BackendInfo {
-  BackendType type;
-  std::string_view name;
-  std::string_view description;
-  bool enabled;      // Enabled in this build.
-  bool implemented;  // Can execute JavaScript in this version.
+enum FjsBackend {
+    FJS_BACKEND_INTERP = 0,
+    FJS_BACKEND_FAKECC = 1,
+    FJS_BACKEND_TCC = 2,
+    FJS_BACKEND_GCC = 3,
+    FJS_BACKEND_LLVM = 4
 };
 
-struct EngineOptions {
-  BackendType backend = BackendType::Interp;
-  std::size_t heap_limit_bytes = 256u * 1024u * 1024u;
-  bool gc_stress = false;
+enum FjsStatus {
+    FJS_OK = 0,
+    FJS_NOT_IMPLEMENTED = 1,
+    FJS_INVALID_ARGUMENT = 2,
+    FJS_UNSUPPORTED_BACKEND = 3,
+    FJS_OUT_OF_MEMORY = 4,
+    FJS_INTERRUPTED = 5
 };
 
-enum class Status { Ok, NotImplemented, InvalidArgument, UnsupportedBackend };
+typedef struct FjsBackendInfo {
+    int type;
+    const char *name;
+    const char *description;
+    int enabled;
+    int implemented;
+} FjsBackendInfo;
 
-struct FAKEJS_API ScriptResult {
-  Status status = Status::NotImplemented;
-  std::string output;  // Plain-text diagnostic representation of the result.
-  std::string error;
-  bool ok() const noexcept { return status == Status::Ok; }
-};
+const char *fjs_version(void);
+const char *fjs_backend_name(int backend);
+int fjs_parse_backend(const char *name, int *out);
+int fjs_backend_count(void);
+int fjs_backend_info(int index, FjsBackendInfo *out);
 
-FAKEJS_API std::string_view version() noexcept;
-FAKEJS_API std::string_view backend_name(BackendType backend) noexcept;
-FAKEJS_API std::optional<BackendType> parse_backend(std::string_view name) noexcept;
-FAKEJS_API std::vector<BackendInfo> backends();
+/* One engine is one tab-sized isolate. backend is fixed for its lifetime. */
+FjsEngine *fjs_engine_create(int backend, unsigned long heap_limit_bytes);
+void fjs_engine_destroy(FjsEngine *engine);
+int fjs_engine_backend(const FjsEngine *engine);
 
-// One engine is confined to the thread that created it.
-class FAKEJS_API Engine {
- public:
-  explicit Engine(EngineOptions options = {});
-  ~Engine();
-  Engine(Engine&&) noexcept;
-  Engine& operator=(Engine&&) noexcept;
-  Engine(const Engine&) = delete;
-  Engine& operator=(const Engine&) = delete;
+/* Evaluate a whole script. Currently returns FJS_NOT_IMPLEMENTED. */
+int fjs_eval(FjsEngine *engine, const char *source, unsigned long length,
+             const char *filename);
 
-  BackendType backend() const noexcept;
-  // Evaluate a whole script. The backend is fixed for the lifetime of the engine.
-  ScriptResult eval(std::string_view source, std::string_view filename = "<input>");
-  // Request a full garbage collection. Returns NotImplemented in this skeleton.
-  Status collect_garbage();
-  // Drain pending Promise jobs.
-  ScriptResult run_microtasks();
+int fjs_collect_garbage(FjsEngine *engine);
+int fjs_run_microtasks(FjsEngine *engine);
+int fjs_step_event_loop(FjsEngine *engine);
 
- private:
-  struct Impl;
-  std::unique_ptr<Impl> impl_;
-};
+/* Ask a running script to stop at the next safepoint. */
+int fjs_interrupt(FjsEngine *engine);
 
-}  // namespace fakejs
+#ifdef __cplusplus
+}
+#endif
+
+#endif

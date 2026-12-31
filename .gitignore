@@ -1,40 +1,18 @@
 # Build directories
 /build/
 /build*/
+/build-fakecc/
 /cmake-build-*/
 CMakeCache.txt
 CMakeFiles/
-CMakeUserPresets.json
-CTestTestfile.cmake
-cmake_install.cmake
-CPackConfig.cmake
-CPackSourceConfig.cmake
-install_manifest.txt
-Makefile
 compile_commands.json
-_deps/
-CPM_modules/
 
-# Compiler and test output
-*.d
+# Compiler output
 *.o
-*.obj
 *.a
-*.lib
 *.so
-*.dylib
-*.dll
-*.exe
 *.gcda
 *.gcno
-*.profraw
-coverage.info
-/coverage/
-/selfhost/out/
-/third_party/test262/
-/.fakejs-cache/
-node_modules/
-__pycache__/
 
 # Editors
 .idea/

@@ -1,18 +1,23 @@
 # FakeJS
 
-[<img src="https://img.shields.io/github/license/esrrhs/fakejs">](LICENSE)
+FakeJS 是计划运行在 **fakeos 浏览器**里的标准 ECMAScript 引擎。引擎本身用 **fakecc** 实现：fakecc 支持完整 C99，以及一套简化的 class 方言，但不支持标准 C++ 的大部分特性。
 
-FakeJS 是一个用 **C++20** 编写的可嵌入标准 **ECMAScript** 引擎。它借鉴 [Fakelua](https://github.com/esrrhs/fakelua) 的多后端 JIT 架构：同一份 JavaScript 可以交给字节码解释器执行，也可以生成 C 代码，由 TCC、GCC 或进程内 LLVM JIT 编译执行。与 Fakelua 面向帧重置的 Arena 内存管理不同，FakeJS 使用原生追踪式垃圾回收，支持闭包环、Promise 和弱引用。最终目标是用标准 JavaScript 实现 FakeJS 自己的编译前端和大部分内建库，完成自举。
+它借鉴 [Fakelua](https://github.com/esrrhs/fakelua) 的多后端思路，并增加 JavaScript 必需的追踪式垃圾回收。最终目标是用标准 JavaScript 自举编译前端，并且自举编译器生成的 C 也能交给 fakecc 编译。
 
-> **当前状态：初始工程骨架（0.1.0）。** 仓库可以构建，CLI 可以显示版本和后端信息。JavaScript 编译、执行、GC 和自举尚未实现，以下功能描述均为设计目标。执行脚本会返回“尚未实现”和非零退出码。
+> **当前状态：0.2.0 工程骨架。** 可以在宿主上用 g++/clang++ 构建，也可以用支持 class 方言的 fakecc 构建。JavaScript 执行、GC、JIT 和自举尚未实现。执行脚本会报告尚未实现，并以退出码 3 结束。
 
-## 核心目标
+## 研发方向
 
-- **标准兼容：** 以 ECMA-262 为准，分阶段运行官方 Test262 测试集。
-- **多后端执行：** `INTERP`、`TCC`、`GCC`、`LLVM` 共享前端、运行时语义和 GC。
-- **精确垃圾回收：** 分代、增量三色标记清除，配合写屏障和显式影子栈。
-- **可嵌入：** 提供 C++ 库和命令行工具 `fjs`，语言核心与浏览器 DOM、Node.js 宿主 API 分离。
-- **最终自举：** 用标准 JS 编写编译器，通过多代逐字节一致的固定点验证。
+```text
+fakeos
+  └── 浏览器（尚未实现）
+        └── FakeJS 引擎
+              ├── 用 fakecc 的 C99 + 简化 class 方言编写
+              ├── INTERP：字节码解释器
+              └── FAKECC：由 fakecc 编译生成代码的一等后端
+```
+
+fakeos 当前是基于 fakecc 的 x86-64 教学操作系统，已有用户态、`brk`/`mmap`/`mprotect` 和系统内 `/bin/fakecc`。仓库文档明确写着 GUI 和浏览器尚未被验证，也还没有浏览器实现。FakeJS 先按这个目标设计嵌入接口，不假设浏览器已经存在。
 
 ## 文档
 
@@ -20,38 +25,33 @@ FakeJS 是一个用 **C++20** 编写的可嵌入标准 **ECMAScript** 引擎。�
 - [分阶段实现方案与里程碑](docs/ROADMAP.md)
 - [自举编译器规划](selfhost/README.md)
 
-## 架构
+## 语言子集
 
-```mermaid
-flowchart TD
-    A[JavaScript 源码] --> B[Lexer / Parser]
-    B --> C[AST 与作用域分析]
-    C --> D[寄存器字节码]
-    D --> E[INTERP]
-    D --> F[CFG / SSA 与优化]
-    F --> G[C 代码生成]
-    G --> H[TCC]
-    G --> I[GCC：共享库与磁盘缓存]
-    G --> J[LLVM：进程内 Clang / ORC]
-    E --> K[共享运行时：Shape、内联缓存、异常、微任务]
-    H --> K
-    I --> K
-    J --> K
-    K --> L[精确追踪 GC]
-```
+引擎源码遵守 fakecc 当前 master 的规则：
 
-| 后端 | CLI 名称 | 规划中的执行方式 |
+- 文件以 `package` 开头，不用 `#include` 和 `#define`。
+- 可以使用 `class`、`public:` / `private:`、内联方法。方法里访问字段要写 `this->field`。
+- 不使用继承、模板、构造函数、析构函数、运算符重载、引用、命名空间、异常、RTTI、`bool`、`nullptr`、`auto` 和标准库容器。
+- 布尔值用 `int`，空指针用 `0`。
+- 动态数组和哈希表以后自己实现，不依赖 STL。
+
+宿主编译器不认识 `package`。CMake 会先运行 `tools/fcc_host_prep.py`，去掉 `package` / `import` 行并补上宿主声明，再用 `-fno-exceptions -fno-rtti` 编译。`include/fakejs/fakejs.h` 是给宿主嵌入用的 C ABI 头文件，本身不是 fakecc 输入。
+
+## 执行后端
+
+| 后端 | 名称 | 角色 |
 |---|---|---|
-| `INTERP` | `interp` | 直接执行寄存器字节码，作为默认后端和语义基准 |
-| `TCC` | `tcc` | 进程内 TinyCC 编译生成的 C，编译延迟低 |
-| `GCC` | `gcc` | 系统 GCC 高优化编译为共享库，支持磁盘缓存 |
-| `LLVM` | `llvm` | 进程内 LLVM/Clang JIT，兼顾编译速度与优化 |
+| `INTERP` | `interp` | 可移植字节码解释器，宿主和 fakeos 的语义基线，不依赖外部编译器 |
+| `FAKECC` | `fakecc` | 一等 C 代码生成后端。生成 fakecc 方言的 C，由 fakecc 编译。fakeos 内的原生执行路径 |
+| `TCC` | `tcc` | 可选的宿主后端，用于开发和对拍 |
+| `GCC` | `gcc` | 可选的宿主后端，用于高优化基准 |
+| `LLVM` | `llvm` | 可选的宿主后端，默认关闭 |
 
-每个 Engine 实例在创建时选定后端，生命周期内保持不变。
+fakecc 目前是 AOT 编译器，可以生成可执行文件、`-c` 目标文件和 `-shared` 共享库。它还不是进程内 JIT。fakeos 里也没有已确认的 `dlopen`。因此 FAKECC 后端的加载方式要单独设计，不能直接照搬宿主上的动态库 JIT。
 
-## 快速开始
+## 构建
 
-需要支持 C++20 的编译器和 CMake 3.16 或更高版本。当前骨架没有第三方依赖。
+宿主构建需要 CMake 3.16+、支持 C++17 的编译器和 Python 3：
 
 ```bash
 cmake -B build
@@ -61,58 +61,31 @@ ctest --test-dir build --output-on-failure
 ./build/bin/fjs --list-backends
 ```
 
-Windows 多配置生成器的可执行文件位于 `build/bin/Debug/` 或对应配置目录。
+用 fakecc 构建：
 
-| CMake 选项 | 默认值 | 说明 |
-|---|---|---|
-| `FAKEJS_ENABLE_TCC` | ON | 启用 TCC 后端的构建选项；当前仅记录规划状态 |
-| `FAKEJS_ENABLE_GCC` | ON | 启用 GCC 后端的构建选项；当前仅记录规划状态 |
-| `FAKEJS_ENABLE_LLVM` | OFF | 启用可选 LLVM 后端的构建选项；当前不引入 LLVM 依赖 |
-| `FAKEJS_BUILD_TESTS` | ON | 构建测试 |
-| `FAKEJS_BUILD_SHARED` | OFF | 构建共享库 |
-| `FAKEJS_ENABLE_SANITIZERS` | OFF | 启用 ASan 和 UBSan |
-
-`--list-backends` 中，`planned` 表示构建选项已开启但后端尚未实现，`disabled` 表示该构建关闭了此后端。
-
-C++ 嵌入接口位于 `include/fakejs/fakejs.h`：
-
-```cpp
-#include "fakejs/fakejs.h"
-
-fakejs::EngineOptions options;
-options.backend = fakejs::BackendType::Interp;
-fakejs::Engine engine(options);
-auto result = engine.eval("1 + 2");  // 当前返回 Status::NotImplemented
+```bash
+FAKECC=/path/to/fakecc FAKECC_RT=/path/to/fakecc/runtime tools/build_fakecc.sh build-fakecc
+./build-fakecc/fjs --list-backends
+./build-fakecc/unit_tests
 ```
 
-## 目录结构
+需要能编译 `.cpp` class 方言的 fakecc。较旧的 fakecc 会拒绝 `.cpp`，并提示 C++ is not supported。
+
+## 目录
 
 ```text
 fakejs/
-  CMakeLists.txt          顶层构建配置
-  cmake/                  CMake 安装包模板
-  include/fakejs/         公开 C++ API
-  src/
-    main.cpp              fjs 命令行入口
-    runtime/fakejs.cpp    引擎 API 骨架
-  test/                   单元测试与 CLI 测试
-  docs/                   设计与实现路线
-  selfhost/               自举编译器规划与未来实现
+  CMakeLists.txt
+  include/fakejs/fakejs.h   宿主 C ABI
+  src/pal.cpp               平台抽象
+  src/runtime.cpp           引擎骨架
+  src/main.cpp              fjs 命令行
+  test/test_skeleton.cpp
+  tools/fcc_host_prep.py    把 package 源码转成宿主 C++
+  tools/build_fakecc.sh     用 fakecc 构建
+  docs/
+  selfhost/
 ```
-
-后续将增加 `src/compile/`、`src/interp/`、`src/jit/`、`src/gc/`、`src/native/`，以及 `fuzz/` 和 `benchmark/`。
-
-## 里程碑
-
-| 阶段 | 内容 |
-|---|---|
-| Phase 0 | 工程骨架、规范基线与 Test262 运行器 |
-| Phase 1 | 核心语法、解释器与基础 GC |
-| Phase 2 | 闭包、迭代器、类与分代 GC |
-| Phase 3 | Promise、异步、ES modules 与标准库 |
-| Phase 4 | 内联缓存、TCC/GCC/LLVM JIT 与增量 GC |
-| Phase 5 | 完整兼容与编译器自举 |
-| Phase 6 | 内建库自举、性能优化与嵌入 |
 
 ## 许可证
 
