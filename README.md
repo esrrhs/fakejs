@@ -1,23 +1,28 @@
 # FakeJS
 
-FakeJS 是计划运行在 **fakeos 浏览器**里的标准 ECMAScript 引擎。引擎本身用 **fakecc** 实现：fakecc 支持完整 C99，以及一套简化的 class 方言，但不支持标准 C++ 的大部分特性。
+FakeJS 是计划运行在 **fakeos 浏览器**里的标准 ECMAScript 引擎。源码写法参考 **fakecc 自身**：使用最基础的 C99 子集，保留普通的 `#include`，默认直接用 GCC 编译。
 
-它借鉴 [Fakelua](https://github.com/esrrhs/fakelua) 的多后端思路，并增加 JavaScript 必需的追踪式垃圾回收。最终目标是用标准 JavaScript 自举编译前端，并且自举编译器生成的 C 也能交给 fakecc 编译。
+同一份源码再经脚本转换成 fakecc 的 package 方言，交给 fakecc 编译。这样日常开发、调试和性能对照都以 GCC 为基准，同时可以检查 fakecc 兼容性，并为 fakeos 目标准备编译路径。
 
-> **当前状态：0.2.0 工程骨架。** 可以在宿主上用 g++/clang++ 构建，也可以用支持 class 方言的 fakecc 构建。JavaScript 执行、GC、JIT 和自举尚未实现。执行脚本会报告尚未实现，并以退出码 3 结束。
+> **当前状态：0.3.0 工程骨架。** GCC 可以直接构建。转换后的源码可以用支持当前方言的 fakecc 构建。JavaScript 执行、GC、JIT 和自举尚未实现。执行脚本会报告尚未实现，并以退出码 3 结束。
 
 ## 研发方向
 
 ```text
-fakeos
-  └── 浏览器（尚未实现）
-        └── FakeJS 引擎
-              ├── 用 fakecc 的 C99 + 简化 class 方言编写
-              ├── INTERP：字节码解释器
-              └── FAKECC：由 fakecc 编译生成代码的一等后端
+FakeJS 源码：C99 + #include
+  ├── 默认：GCC 直接编译
+  │     日常开发、调试、ASan/UBSan、正确性和性能基准
+  └── tools/prep_fakecc.py
+        预处理并加上 package main;
+          └── fakecc 编译
+                fakecc 兼容性、fakeos 目标、与 GCC 产物对比性能
+
+以后：fakeos 浏览器嵌入 FakeJS
 ```
 
-fakeos 当前是基于 fakecc 的 x86-64 教学操作系统，已有用户态、`brk`/`mmap`/`mprotect` 和系统内 `/bin/fakecc`。仓库文档明确写着 GUI 和浏览器尚未被验证，也还没有浏览器实现。FakeJS 先按这个目标设计嵌入接口，不假设浏览器已经存在。
+fakecc 自己也是这样组织的：`src/` 是带 `#include` 的 C99，由 GCC 编译；`v0/translate.py` 再把它转换成 `package main;` 源码，供 fakecc 自举。FakeJS 采用同样的方向。
+
+fakeos 当前是基于 fakecc 的 x86-64 教学操作系统。它还没有浏览器实现，显示仍是 VGA 文本控制台。FakeJS 先按浏览器嵌入目标设计接口，不假设浏览器已经存在。
 
 ## 文档
 
@@ -27,31 +32,28 @@ fakeos 当前是基于 fakecc 的 x86-64 教学操作系统，已有用户态、
 
 ## 语言子集
 
-引擎源码遵守 fakecc 当前 master 的规则：
-
-- 文件以 `package` 开头，不用 `#include` 和 `#define`。
-- 可以使用 `class`、`public:` / `private:`、内联方法。方法里访问字段要写 `this->field`。
-- 不使用继承、模板、构造函数、析构函数、运算符重载、引用、命名空间、异常、RTTI、`bool`、`nullptr`、`auto` 和标准库容器。
-- 布尔值用 `int`，空指针用 `0`。
-- 动态数组和哈希表以后自己实现，不依赖 STL。
-
-宿主编译器不认识 `package`。CMake 会先运行 `tools/fcc_host_prep.py`，去掉 `package` / `import` 行并补上宿主声明，再用 `-fno-exceptions -fno-rtti` 编译。`include/fakejs/fakejs.h` 是给宿主嵌入用的 C ABI 头文件，本身不是 fakecc 输入。
+- C99，使用标准头文件，例如 `stdio.h`、`stdlib.h`、`string.h`。
+- 使用结构体和函数，不使用 C++ 标准库、异常、RTTI、模板、继承、构造函数或析构函数。
+- fakecc 也支持简单的 `class`，但当前骨架不依赖它。纯 C99 同时能被 GCC 直接编译，也最接近 fakecc 自身的源码。
+- 不使用 GCC 扩展作为必需语法。
 
 ## 执行后端
 
 | 后端 | 名称 | 角色 |
 |---|---|---|
-| `INTERP` | `interp` | 可移植字节码解释器，宿主和 fakeos 的语义基线，不依赖外部编译器 |
-| `FAKECC` | `fakecc` | 一等 C 代码生成后端。生成 fakecc 方言的 C，由 fakecc 编译。fakeos 内的原生执行路径 |
-| `TCC` | `tcc` | 可选的宿主后端，用于开发和对拍 |
-| `GCC` | `gcc` | 可选的宿主后端，用于高优化基准 |
+| `INTERP` | `interp` | 可移植字节码解释器，宿主和 fakeos 的语义基线 |
+| `FAKECC` | `fakecc` | 一等 C 代码生成后端，生成的 C 由 fakecc 编译，面向 fakeos |
+| `TCC` | `tcc` | 可选的宿主后端 |
+| `GCC` | `gcc` | 可选的宿主后端 |
 | `LLVM` | `llvm` | 可选的宿主后端，默认关闭 |
 
-fakecc 目前是 AOT 编译器，可以生成可执行文件、`-c` 目标文件和 `-shared` 共享库。它还不是进程内 JIT。fakeos 里也没有已确认的 `dlopen`。因此 FAKECC 后端的加载方式要单独设计，不能直接照搬宿主上的动态库 JIT。
+这里的“用 GCC 编译 FakeJS 引擎”和“`GCC` 执行后端”不是一回事。前者是编译引擎自身的默认编译器；后者是引擎以后用来编译 JavaScript 生成代码的可选后端。
+
+fakecc 目前是 AOT 编译器，还不是进程内 JIT。fakeos 里也没有已确认的 `dlopen`。FAKECC 后端的加载方式需要单独验证。
 
 ## 构建
 
-宿主构建需要 CMake 3.16+、支持 C++17 的编译器和 Python 3：
+默认使用 GCC，不经过转换脚本：
 
 ```bash
 cmake -B build
@@ -61,28 +63,31 @@ ctest --test-dir build --output-on-failure
 ./build/bin/fjs --list-backends
 ```
 
-用 fakecc 构建：
+转换成 fakecc 方言并构建：
 
 ```bash
 FAKECC=/path/to/fakecc FAKECC_RT=/path/to/fakecc/runtime tools/build_fakecc.sh build-fakecc
-./build-fakecc/fjs --list-backends
 ./build-fakecc/unit_tests
+./build-fakecc/fjs --list-backends
 ```
 
-需要能编译 `.cpp` class 方言的 fakecc。较旧的 fakecc 会拒绝 `.cpp`，并提示 C++ is not supported。
+`tools/prep_fakecc.py` 对每个 `.c` 运行 `gcc -E -P`，展开 `#include` 和 `#define`，再在前面加上 `package main;`。生成文件放在输出目录，不写回源码树。转换阶段使用 GCC 做预处理，这和 fakecc 自举翻译的做法相同；随后的编译和链接由 fakecc 完成。
+
+需要能处理预处理结果的 fakecc。较旧的、拒绝 `.cpp` 的版本不一定是这里的限制，因为转换产物是 `.c`。
 
 ## 目录
 
 ```text
 fakejs/
   CMakeLists.txt
-  include/fakejs/fakejs.h   宿主 C ABI
-  src/pal.cpp               平台抽象
-  src/runtime.cpp           引擎骨架
-  src/main.cpp              fjs 命令行
-  test/test_skeleton.cpp
-  tools/fcc_host_prep.py    把 package 源码转成宿主 C++
-  tools/build_fakecc.sh     用 fakecc 构建
+  include/fakejs/fakejs.h
+  src/fakejs_internal.h
+  src/pal.c
+  src/runtime.c
+  src/main.c
+  test/test_skeleton.c
+  tools/prep_fakecc.py
+  tools/build_fakecc.sh
   docs/
   selfhost/
 ```

@@ -1,6 +1,5 @@
-/* Host-side C ABI for embedding FakeJS.
- * This header uses the C preprocessor and is not a fakecc input.
- * fakecc sources live under src/ and use package declarations instead.
+/* Public C ABI for embedding FakeJS.
+ * This header is ordinary C and is compiled directly by GCC.
  */
 #ifndef FAKEJS_H
 #define FAKEJS_H
@@ -28,19 +27,12 @@ enum FjsStatus {
     FJS_INTERRUPTED = 5
 };
 
-typedef struct FjsBackendInfo {
-    int type;
-    const char *name;
-    const char *description;
-    int enabled;
-    int implemented;
-} FjsBackendInfo;
-
 const char *fjs_version(void);
 const char *fjs_backend_name(int backend);
 int fjs_parse_backend(const char *name, int *out);
 int fjs_backend_count(void);
-int fjs_backend_info(int index, FjsBackendInfo *out);
+int fjs_backend_enabled(int backend);
+const char *fjs_backend_description(int backend);
 
 /* One engine is one tab-sized isolate. backend is fixed for its lifetime. */
 FjsEngine *fjs_engine_create(int backend, unsigned long heap_limit_bytes);

@@ -1,39 +1,12 @@
-package fakejs;
+#include "fakejs_internal.h"
 
-void *fjs_pal_alloc(unsigned long size);
-void fjs_pal_free(void *ptr);
+#include <stdlib.h>
 
-enum FjsBackend {
-    FJS_BACKEND_INTERP = 0,
-    FJS_BACKEND_FAKECC = 1,
-    FJS_BACKEND_TCC = 2,
-    FJS_BACKEND_GCC = 3,
-    FJS_BACKEND_LLVM = 4
-};
-
-enum FjsStatus {
-    FJS_OK = 0,
-    FJS_NOT_IMPLEMENTED = 1,
-    FJS_INVALID_ARGUMENT = 2,
-    FJS_UNSUPPORTED_BACKEND = 3,
-    FJS_OUT_OF_MEMORY = 4,
-    FJS_INTERRUPTED = 5
-};
-
-class FjsEngine {
-public:
-    int backend;
-    unsigned long heap_limit_bytes;
-    int interrupted;
-
-    int backend_id() { return this->backend; }
-};
-
-char *fjs_version(void) {
-    return "0.2.0";
+const char *fjs_version(void) {
+    return "0.3.0";
 }
 
-int fjs_streq(char *a, char *b) {
+int fjs_streq(const char *a, const char *b) {
     unsigned long i = 0;
     if (a == 0 || b == 0) {
         return 0;
@@ -47,7 +20,7 @@ int fjs_streq(char *a, char *b) {
     return a[i] == b[i];
 }
 
-char *fjs_backend_name(int backend) {
+const char *fjs_backend_name(int backend) {
     if (backend == FJS_BACKEND_INTERP) return "interp";
     if (backend == FJS_BACKEND_FAKECC) return "fakecc";
     if (backend == FJS_BACKEND_TCC) return "tcc";
@@ -56,7 +29,7 @@ char *fjs_backend_name(int backend) {
     return "unknown";
 }
 
-int fjs_parse_backend(char *name, int *out) {
+int fjs_parse_backend(const char *name, int *out) {
     if (name == 0 || out == 0) {
         return FJS_INVALID_ARGUMENT;
     }
@@ -81,7 +54,7 @@ int fjs_backend_count(void) {
     return 5;
 }
 
-char *fjs_backend_description(int backend) {
+const char *fjs_backend_description(int backend) {
     if (backend == FJS_BACKEND_INTERP) return "register bytecode interpreter";
     if (backend == FJS_BACKEND_FAKECC) return "fakecc C-codegen backend for host and fakeos";
     if (backend == FJS_BACKEND_TCC) return "optional host TCC C JIT";
@@ -115,14 +88,15 @@ void fjs_engine_destroy(FjsEngine *engine) {
     fjs_pal_free(engine);
 }
 
-int fjs_engine_backend(FjsEngine *engine) {
+int fjs_engine_backend(const FjsEngine *engine) {
     if (engine == 0) {
         return -1;
     }
-    return engine->backend_id();
+    return engine->backend;
 }
 
-int fjs_eval(FjsEngine *engine, char *source, unsigned long length, char *filename) {
+int fjs_eval(FjsEngine *engine, const char *source, unsigned long length,
+             const char *filename) {
     (void)source;
     (void)length;
     (void)filename;

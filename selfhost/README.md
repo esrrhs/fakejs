@@ -1,20 +1,19 @@
 # FakeJS 自举编译器
 
-本目录用于存放以标准 JavaScript 编写的 FakeJS 编译器。当前只有规划，还没有自举编译器实现。
+本目录用于存放以标准 JavaScript 编写的 FakeJS 编译器。当前只有规划，还没有实现。
 
-## 完整链路
+## 和引擎构建的关系
+
+FakeJS 引擎源码是 GCC 可直接编译的 C99。fakecc 构建先转换这些源码。自举编译器是另一层：它用标准 JavaScript 编写，负责编译 JavaScript。
 
 ```text
-fakecc
-  编译 FakeJS 引擎源码（C99 + 简化 class）
-    -> FakeJS 在宿主或 fakeos 上运行
-      -> 执行 selfhost/ 中的 JS 编译器
-        -> JS 编译器编译自身，检查固定点
-        -> JS 编译器输出 fakecc 方言 C
-          -> 再交给 fakecc 编译
+C99 源码
+  ├── GCC 编译 -> FakeJS（开发与性能基准）
+  └── 转换脚本 -> fakecc 编译 -> FakeJS
+        -> 运行 selfhost/ 中的 JS 编译器
+          -> JS 编译器编译自身
+          -> 输出的 C 再交给 fakecc 编译
 ```
-
-引擎本身由 fakecc 编译，这是 Stage 0。自举指的是编译 JS 的前端以后用标准 JS 编写，并且它生成的 C 仍然属于 fakecc 能编译的子集。
 
 ## 规划目录
 
@@ -35,23 +34,21 @@ selfhost/
 
 ## 阶段
 
-1. **Stage 0：** fakecc 编译 C++ 方言写成的 FakeJS。宿主通过转换脚本使用同一份源码。
-2. **Stage 1：** JS 编译器由 FakeJS 执行，生成字节码和 fakecc 方言 C。
-3. **Stage 2：** 用生成的编译器再次编译自身，比较多代产物。
-4. **Stage 3：** 将部分内建库迁移到 JS。
+1. **Stage 0：** GCC 编译 FakeJS；同一份源码转换后由 fakecc 编译。
+2. **Stage 1：** JS 编译器由 FakeJS 执行，生成字节码和 C。
+3. **Stage 2：** JS 编译器编译自身，比较多代产物。
+4. **Stage 3：** 部分内建库迁移到 JS。
 
-## 生成 C 的约束
+## 生成 C
 
-自举编译器输出的 C 必须满足：
+自举编译器输出的 C 必须最终能被 fakecc 编译。它可以：
 
-- 文件以 `package` 开头；
-- 不使用 `#include` 和 `#define`；
-- 不使用继承、模板、异常、STL 和 fakecc 不支持的其他 C++ 特性；
-- 若使用 class，方法通过 `this->` 访问字段。
+- 直接输出 fakecc 方言，文件以 `package` 开头，不含预处理指令；或
+- 输出与引擎相同的 C99，再交给 `tools/prep_fakecc.py` 转换。
 
 ## 验证
 
 - 与 Stage 0 前端比较接受或拒绝的结果。
-- 比较规范化后的字节码和 C。
 - 多代自举产物逐字节一致。
-- 验证过程不调用 Node 或其他 JS 引擎，也不回退到 Stage 0 前端。
+- 验证过程不调用其他 JS 引擎，也不回退到 Stage 0 前端。
+- GCC 构建和 fakecc 构建都能运行自举产物。

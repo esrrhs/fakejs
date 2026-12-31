@@ -1,12 +1,10 @@
-package fakejs;
-
-/* Platform abstraction. Host builds provide malloc through the prep step.
- * The fakeos port will replace these bodies with the guest libc / syscalls.
+/* Platform abstraction. The default host build uses the C library.
+ * A future fakeos port can replace these bodies with guest calls.
  */
+#include "fakejs_internal.h"
 
-void *malloc(unsigned long size);
-void free(void *ptr);
-int printf(char *fmt, ...);
+#include <stdio.h>
+#include <stdlib.h>
 
 void *fjs_pal_alloc(unsigned long size) {
     if (size == 0) {
@@ -16,12 +14,10 @@ void *fjs_pal_alloc(unsigned long size) {
 }
 
 void fjs_pal_free(void *ptr) {
-    if (ptr != 0) {
-        free(ptr);
-    }
+    free(ptr);
 }
 
-void fjs_pal_log(char *message) {
+void fjs_pal_log(const char *message) {
     if (message != 0) {
         printf("%s\n", message);
     }
