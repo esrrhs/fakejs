@@ -19,3 +19,6 @@ compile_commands.json
 .vscode/
 .DS_Store
 *~
+
+# Vendored conformance suites (cloned by tools/run_test262.py)
+/third_party/
